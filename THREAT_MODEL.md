@@ -1,21 +1,15 @@
-# Threat Model & Verification Scope (`tramverify`)
+# TramVerify Threat Model & Explicit Non-Claims
 
-## 1. What `tramverify` Proves
+## 1. What TramVerify Proves
+When `verify_receipt(...)` returns `ok=True` (`reason="HOP_LE"`) in default fail-closed mode (`require_pass=True`):
+1. **Cryptographic Provenance:** The canonical JSON payload was signed by an Ed25519 private key corresponding to a `key_id` pinned in the caller's `trust_roots` map.
+2. **Exact-SHA & Scope Binding:** The receipt binds `head_sha`, `repository`, `task_id`, and `lease_fence` to the caller's expected values, blocking stale-commit reuse and lease replay attacks.
+3. **Fail-Closed Gate Invariants:** The signed execution result satisfies `status == "DAT"`, `tests_failed == 0`, `tests_errors == 0`, `tests_passed > 0`, and exact count consistency (`tests_collected == tests_passed + tests_failed + tests_skipped + tests_errors`). Pass `--allow-failed-status` (`require_pass=False`) only for forensic inspection of signed `KHONG_DAT` receipts.
 
-When `verify_receipt(...)` returns `ok=True` (`reason="HOP_LE"`), the verifier establishes:
+## 2. Verifier Runtime Trust Assumptions
+- The host executing `tram_receipt_verifier.py` and the pinned `examples/trust_roots.json` (or production trust-root store) are assumed to be uncompromised and outside the control of the untrusted coding agent being evaluated.
+- The Tram signing service private key is isolated from the agent sandbox and rotates via explicit `key_id` entries.
 
-1. **Cryptographic Provenance (Ed25519 / RFC 8410):** The canonical JSON serialization of `payload` was signed by the private key corresponding to a pinned `key_id` present in the verifier's explicit `trust_roots`.
-2. **Exact-SHA Binding:** The verified `head_sha` (40-hex Git commit SHA) matches `--expected-head-sha`, preventing stale-commit receipts from being presented for modified code.
-3. **Scope & Lease Fence Binding:** `repository`, `task_id`, and monotonic `lease_fence` match caller-enforced bounds, rejecting cross-task or stale-fence replays.
-
-## 2. Explicit Non-Claims (What `tramverify` Does NOT Prove)
-
-To prevent overclaiming in AI oversight and engineering workflows:
-
-- **Not Semantic Oracle Correctness:** A valid signature proves *what* the runner executed and reported, not that the test suite itself is free of weakened assertions or specification gaming.
-- **Not Full Security Certification:** Verifying a receipt does not prove the underlying codebase is vulnerability-free.
-- **Trust Assumptions:** Security depends on the integrity of the isolated Trạm runner environment, protection of the signing private key, and honest clock/fence enforcement by the lease coordinator.
-
-## 3. Clean-Room Boundary
-
-This repository contains zero secrets, zero PII, and zero private archive code. All keys in `examples/` are deterministic public test vectors generated exclusively for offline verification tests.
+## 3. Explicit Non-Claims (What Ed25519 Does NOT Prove)
+- **Oracle Correctness:** A valid Ed25519 receipt proves that the Tram runner executed the test suite on the exact commit SHA and produced the signed counts — it does **not** by itself prove that the test assertions are strong, unweakened, or free of semantic bugs. Test-oracle quality still requires independent cross-model / human code review.
+- **Sandbox Escape:** Compromising the isolated Tram runner or stealing the signing key is out of scope for the offline verifier; defense-in-depth relies on OS/container isolation and short-lived lease fences.
